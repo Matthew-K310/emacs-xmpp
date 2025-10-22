@@ -1,7 +1,13 @@
 #+title: Issues
 
 * Backlog
+** WAIT Set up daemon to run in background
+Make it a daemon
 * Todo
+** TODO Make daemon listen for input
+** TODO Make daemon run persistently (in test term window)
+** TODO Have huh prompt send input to running daemon
 * In Progress
 * Done
+** DONE Set up test input from stdin <2025-10-22 15:28>
 * Canceled

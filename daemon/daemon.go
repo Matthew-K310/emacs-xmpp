@@ -10,6 +10,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"crypto/tls"
 	"encoding/xml"
@@ -57,33 +58,30 @@ type messageBody struct {
 }
 
 func main() {
-	// Load .env file if it exists
-	_ = godotenv.Load()
-
-	addr := os.Getenv("ADDR")
-	pass := os.Getenv("PASS")
-
 	logger := log.New(os.Stderr, "", log.LstdFlags)
 	debug := log.New(io.Discard, "DEBUG ", log.LstdFlags)
 	sentXML := log.New(io.Discard, "SENT ", log.LstdFlags)
 	recvXML := log.New(io.Discard, "RECV ", log.LstdFlags)
 
-	// // Get and parse the XMPP address to send from.
-	// addr := os.Getenv(envAddr)
-	// if addr == "" {
-	// 	logger.Fatalf("environment variable $%s unset", envAddr)
-	// }
+	if err := godotenv.Load(); err != nil {
+		log.Fatal("Error loading .env file")
+	}
 
-	parsedAddr, err := jid.Parse(addr)
+	loadedAddr := os.Getenv("ADDR")
+	if loadedAddr == "" {
+		panic("ADDR not set")
+	}
+
+	parsedAddr, err := jid.Parse(loadedAddr)
 	if err != nil {
-		logger.Fatalf("error parsing address %q: %v", addr, err)
+		logger.Fatalf("error parsing address %q: %v", loadedAddr, err)
 	}
 
 	// Get the password to use when logging in.
-	// pass := os.Getenv(envPass)
-	// if pass == "" {
-	// 	logger.Fatalf("environment variable $%s unset", envPass)
-	// }
+	loadedPass := os.Getenv("PASS")
+	if loadedPass == "" {
+		logger.Fatalf("environment variable $%s unset", loadedPass)
+	}
 
 	var (
 		help     bool
@@ -105,8 +103,18 @@ func main() {
 	flags.BoolVar(&isURI, "uri", isURI, "Parse the recipient as an XMPP URI instead of a JID.")
 	flags.BoolVar(&verbose, "v", verbose, "Show verbose logging.")
 	flags.BoolVar(&logXML, "vv", logXML, "Show verbose logging and sent and received XML.")
-	flags.BoolVar(&verReq, "ver", verReq, "Request the software version of the remote entity instead of sending messages.")
-	flags.StringVar(&addr, "addr", addr, "The XMPP address to connect to, overrides $XMPP_ADDR.")
+	flags.BoolVar(
+		&verReq,
+		"ver",
+		verReq,
+		"Request the software version of the remote entity instead of sending messages.",
+	)
+	flags.StringVar(
+		&loadedAddr,
+		"addr",
+		loadedAddr,
+		"The XMPP address to connect to, overrides $XMPP_ADDR.",
+	)
 	flags.StringVar(&subject, "subject", subject, "Set the subject of the message or chat room.")
 	flags.StringVar(&nick, "nick", nick, "A nickname to set when joining a chat room.")
 	flags.StringVar(&roomPass, "pass", roomPass, "A password to use when joining protected rooms.")
@@ -201,7 +209,15 @@ func main() {
 					ServerName: parsedAddr.Domain().String(),
 					MinVersion: tls.VersionTLS12,
 				}),
-				xmpp.SASL(parsedAuthAddr.String(), pass, sasl.ScramSha256Plus, sasl.ScramSha1Plus, sasl.ScramSha256, sasl.ScramSha1, sasl.Plain),
+				xmpp.SASL(
+					parsedAuthAddr.String(),
+					loadedPass,
+					sasl.ScramSha256Plus,
+					sasl.ScramSha1Plus,
+					sasl.ScramSha256,
+					sasl.ScramSha1,
+					sasl.Plain,
+				),
 			},
 			TeeIn:  logWriter{logger: recvXML},
 			TeeOut: logWriter{logger: sentXML},
@@ -226,14 +242,14 @@ func main() {
 
 	defer func() {
 		if room {
-			debug.Printf("leaving the chat room %s…", addr)
+			debug.Printf("leaving the chat room %s…", loadedAddr)
 			err = session.Encode(ctx, stanza.Presence{
 				From: originJID,
 				To:   parsedToAddr,
 				Type: stanza.UnavailablePresence,
 			})
 			if err != nil {
-				logger.Fatalf("error leaving the chat room %s: %v", addr, err)
+				logger.Fatalf("error leaving the chat room %s: %v", loadedAddr, err)
 			}
 		}
 		if err := session.Close(); err != nil {
@@ -252,9 +268,25 @@ func main() {
 		if err != nil {
 			logger.Fatalf("error requesting software version: %v", err)
 		}
-		logger.Printf("got version response:\n\tName: %s\n\tVersion: %s\n\tOS: %s", verResp.Name, verResp.Version, verResp.OS)
+		logger.Printf(
+			"got version response:\n\tName: %s\n\tVersion: %s\n\tOS: %s",
+			verResp.Name,
+			verResp.Version,
+			verResp.OS,
+		)
 		return
 	}
+
+	fmt.Print("input text: ")
+	reader := bufio.NewReader(os.Stdin)
+	line, err := reader.ReadString('\n')
+	if err != nil && err != io.EOF {
+		log.Fatalf("error reading line: %v", err)
+	}
+
+	line = strings.TrimSpace(line)
+
+	rawMsg = line
 
 	if rawMsg == "" {
 		rawMsgBuf, err := io.ReadAll(os.Stdin)
@@ -265,8 +297,10 @@ func main() {
 	}
 	msg := strings.ToValidUTF8(string(rawMsg), "")
 
+	fmt.Printf("read message: %q\n", msg)
+
 	if room {
-		debug.Printf("joining the chat room %s…", addr)
+		debug.Printf("joining the chat room %s…", loadedAddr)
 		roomJID, _ := parsedToAddr.WithResource(nick)
 		opts := []muc.Option{muc.MaxBytes(0)}
 		if roomPass != "" {
@@ -274,7 +308,7 @@ func main() {
 		}
 		_, err = mucClient.Join(ctx, roomJID, session, opts...)
 		if err != nil {
-			log.Fatalf("error joining MUC %s: %v", addr, err)
+			log.Fatalf("error joining MUC %s: %v", loadedAddr, err)
 		}
 	}
 
