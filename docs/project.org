@@ -1,0 +1,19 @@
+#+title: Project
+
+* Ideation
+** Daemon
+*** Stack
+- Go
+  - [[https://codeberg.org/mellium/xmpp][Mellium XMPP]]
+  - [[https://github.com/joho/godotenv][godotenv]]
+  - [[https://github.com/sevlyar/go-daemon][go-daemon]]
+
+* Tree
+** emacs-xmpp
+*** daemon
+Uses the Mellium XMPP implementation for Go to run a daemon that listens for input from the client, and then sends/receives messages. Handles OMEMO, file uploads, etc.
+**** TODO Add internal structure for daemon
+*** client
+Handles all of the Emacs side of things: Lisp code, UI, interfacing with the daemon.
+**** TODO Add internal structure for client
+**** lisp

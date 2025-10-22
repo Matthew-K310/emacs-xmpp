@@ -1,0 +1,7 @@
+#+title: Issues
+
+* Backlog
+* Todo
+* In Progress
+* Done
+* Canceled
