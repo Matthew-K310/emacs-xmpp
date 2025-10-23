@@ -34,20 +34,6 @@ import (
 	"mellium.im/xmpp/version"
 )
 
-const (
-	envAddr = "ADDR"
-	envPass = "PASS"
-)
-
-type logWriter struct {
-	logger *log.Logger
-}
-
-func (w logWriter) Write(p []byte) (int, error) {
-	w.logger.Printf("%s", p)
-	return len(p), nil
-}
-
 // messageBody is a message stanza that contains a body. It is normally used for
 // chat messages.
 type messageBody struct {
@@ -57,7 +43,7 @@ type messageBody struct {
 	Body    string `xml:"body"`
 }
 
-func main() {
+func send() {
 	logger := log.New(os.Stderr, "", log.LstdFlags)
 	debug := log.New(io.Discard, "DEBUG ", log.LstdFlags)
 	sentXML := log.New(io.Discard, "SENT ", log.LstdFlags)
@@ -67,20 +53,20 @@ func main() {
 		log.Fatal("Error loading .env file")
 	}
 
-	loadedAddr := os.Getenv("ADDR")
-	if loadedAddr == "" {
+	LoadedAddr := os.Getenv("ADDR")
+	if LoadedAddr == "" {
 		panic("ADDR not set")
 	}
 
-	parsedAddr, err := jid.Parse(loadedAddr)
+	ParsedAddr, err := jid.Parse(LoadedAddr)
 	if err != nil {
-		logger.Fatalf("error parsing address %q: %v", loadedAddr, err)
+		logger.Fatalf("error parsing address %q: %v", LoadedAddr, err)
 	}
 
 	// Get the password to use when logging in.
-	loadedPass := os.Getenv("PASS")
-	if loadedPass == "" {
-		logger.Fatalf("environment variable $%s unset", loadedPass)
+	LoadedPass := os.Getenv("PASS")
+	if LoadedPass == "" {
+		logger.Fatalf("environment variable $%s unset", LoadedPass)
 	}
 
 	var (
@@ -110,9 +96,9 @@ func main() {
 		"Request the software version of the remote entity instead of sending messages.",
 	)
 	flags.StringVar(
-		&loadedAddr,
+		&LoadedAddr,
 		"addr",
-		loadedAddr,
+		LoadedAddr,
 		"The XMPP address to connect to, overrides $XMPP_ADDR.",
 	)
 	flags.StringVar(&subject, "subject", subject, "Set the subject of the message or chat room.")
@@ -175,7 +161,7 @@ func main() {
 			msgType = query.Get("type")
 			msgFrom = query.Get("from")
 			if msgFrom != "" {
-				parsedAddr, err = jid.Parse(msgFrom)
+				ParsedAddr, err = jid.Parse(msgFrom)
 				if err != nil {
 					logger.Fatalf("error parsing %q as JID: %v", msgFrom, err)
 				}
@@ -197,7 +183,7 @@ func main() {
 	// Login to the XMPP server.
 	debug.Println("logging in…")
 	dialCtx, dialCtxCancel := context.WithTimeout(ctx, 30*time.Second)
-	conn, err := dial.Client(dialCtx, "tcp", parsedAddr)
+	conn, err := dial.Client(dialCtx, "tcp", ParsedAddr)
 	if err != nil {
 		logger.Fatalf("error dialing connection: %v", err)
 	}
@@ -206,12 +192,12 @@ func main() {
 			Features: []xmpp.StreamFeature{
 				xmpp.BindResource(),
 				xmpp.StartTLS(&tls.Config{
-					ServerName: parsedAddr.Domain().String(),
+					ServerName: ParsedAddr.Domain().String(),
 					MinVersion: tls.VersionTLS12,
 				}),
 				xmpp.SASL(
 					parsedAuthAddr.String(),
-					loadedPass,
+					LoadedPass,
 					sasl.ScramSha256Plus,
 					sasl.ScramSha1Plus,
 					sasl.ScramSha256,
@@ -223,7 +209,7 @@ func main() {
 			TeeOut: logWriter{logger: sentXML},
 		}
 	})
-	session, err := xmpp.NewSession(dialCtx, parsedAddr.Domain(), parsedAddr, conn, 0, negotiator)
+	session, err := xmpp.NewSession(dialCtx, ParsedAddr.Domain(), ParsedAddr, conn, 0, negotiator)
 	dialCtxCancel()
 	if err != nil {
 		logger.Fatalf("error logging in: %v", err)
@@ -242,14 +228,14 @@ func main() {
 
 	defer func() {
 		if room {
-			debug.Printf("leaving the chat room %s…", loadedAddr)
+			debug.Printf("leaving the chat room %s…", LoadedAddr)
 			err = session.Encode(ctx, stanza.Presence{
 				From: originJID,
 				To:   parsedToAddr,
 				Type: stanza.UnavailablePresence,
 			})
 			if err != nil {
-				logger.Fatalf("error leaving the chat room %s: %v", loadedAddr, err)
+				logger.Fatalf("error leaving the chat room %s: %v", LoadedAddr, err)
 			}
 		}
 		if err := session.Close(); err != nil {
@@ -300,7 +286,7 @@ func main() {
 	fmt.Printf("read message: %q\n", msg)
 
 	if room {
-		debug.Printf("joining the chat room %s…", loadedAddr)
+		debug.Printf("joining the chat room %s…", LoadedAddr)
 		roomJID, _ := parsedToAddr.WithResource(nick)
 		opts := []muc.Option{muc.MaxBytes(0)}
 		if roomPass != "" {
@@ -308,7 +294,7 @@ func main() {
 		}
 		_, err = mucClient.Join(ctx, roomJID, session, opts...)
 		if err != nil {
-			log.Fatalf("error joining MUC %s: %v", loadedAddr, err)
+			log.Fatalf("error joining MUC %s: %v", LoadedAddr, err)
 		}
 	}
 
@@ -327,7 +313,7 @@ func main() {
 			Message: stanza.Message{
 				ID:   msgID,
 				To:   parsedToAddr,
-				From: parsedAddr,
+				From: ParsedAddr,
 				Type: typ,
 			},
 			Body:    msg,
