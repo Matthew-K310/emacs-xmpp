@@ -15,6 +15,7 @@ import (
 	"io"
 	"log"
 	"os"
+	"time"
 
 	"github.com/joho/godotenv"
 	"mellium.im/sasl"
@@ -36,7 +37,7 @@ type MessageBody struct {
 func receive(
 	ctx context.Context,
 	xmlIn, xmlOut io.Writer,
-	logger, debug *log.Logger,
+	logger *log.Logger,
 ) error {
 	if err := godotenv.Load(); err != nil {
 		logger.Fatal("Error loading .env file")
@@ -100,8 +101,8 @@ retry_dial:
 	}
 	defer func() {
 		logger.Println("Closing conn…")
-		if err := s.Conn().Close(); err != nil {
-			logger.Printf("Error closing connection: %q", err)
+		if connerr := s.Conn().Close(); connerr != nil {
+			logger.Printf("Error closing connection: %q", connerr)
 		}
 	}()
 
@@ -109,8 +110,8 @@ retry_dial:
 		select {
 		case <-ctx.Done():
 			logger.Println("Closing session…")
-			if err := s.Close(); err != nil {
-				logger.Printf("Error closing session: %q", err)
+			if closeerr := s.Close(); closeerr != nil {
+				logger.Printf("Error closing session: %q", closeerr)
 			}
 		}
 	}()
@@ -124,8 +125,8 @@ retry_dial:
 	return s.Serve(
 		xmpp.HandlerFunc(func(t xmlstream.TokenReadEncoder, start *xml.StartElement) error {
 			d := xml.NewTokenDecoder(xmlstream.MultiReader(xmlstream.Token(*start), t))
-			if _, err := d.Token(); err != nil {
-				return err
+			if _, tokenerr := d.Token(); tokenerr != nil {
+				return tokenerr
 			}
 
 			// Ignore anything that's not a message. In a real system we'd want to at
@@ -140,7 +141,18 @@ retry_dial:
 				logger.Printf("Error decoding message: %q", err)
 				return nil
 			}
-			fmt.Println(msg.From, msg.Body)
+
+			// raw response for debugging reception
+			// raw, _ := xml.Marshal(msg)
+			// log.Printf("DEBUG raw stanza: %s", raw)
+
+			// fmt.Printf("\n%s %s > %s\n",
+			fmt.Printf("%s %s > %s\n",
+				// time.Now().Format("15:04:05"),
+				time.Now().Format("15:04"),
+				msg.From.Bare().Domain(),
+				msg.Body,
+			)
 
 			return nil
 		}),

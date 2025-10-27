@@ -1,10 +1,13 @@
 #+title: Issues
 
 * Backlog
-* Todo
 ** TODO Make daemon listen for input
 ** TODO Have huh prompt send input to running daemon
+** TODO Have message prompt at bottom of the screen
+* Todo
+** TODO Print incoming messages and status to Emacs frame
 * In Progress
+** TODO Create UI wireframe in Emacs
 * Done
 ** DONE Receive messages
 :LOGBOOK:

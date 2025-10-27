@@ -30,7 +30,6 @@ func main() {
 	logger := log.New(os.Stderr, "", log.LstdFlags)
 	debug := log.New(io.Discard, "DEBUG ", log.LstdFlags)
 
-	// Load .env (optional)
 	if err := godotenv.Load(); err != nil {
 		logger.Println("No .env file found, continuing")
 	}
@@ -47,15 +46,13 @@ func main() {
 	if addr == "" {
 		addr = os.Getenv(envAddr)
 	}
+	if addr == "" {
+		logger.Fatalf("Address not specified: use -addr flag or set $%s", envAddr)
+	}
 
 	pass := *passFlag
 	if pass == "" {
 		pass = os.Getenv(envPass)
-	}
-
-	// Check required credentials
-	if addr == "" {
-		logger.Fatalf("Address not specified: use -addr flag or set $%s", envAddr)
 	}
 	if pass == "" {
 		logger.Fatalf("Password not specified: use -pass flag or set $%s", envPass)
@@ -75,6 +72,16 @@ func main() {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
+	// Call the send function
+	// if err := send(ctx); err != nil {
+	// 	logger.Fatal(err)
+	// }
+
+	// Call the receive function
+	if err := receive(ctx, xmlIn, xmlOut, logger); err != nil {
+		logger.Fatal(err)
+	}
+
 	// Handle Ctrl+C
 	c := make(chan os.Signal, 1)
 	signal.Notify(c, os.Interrupt)
@@ -82,9 +89,4 @@ func main() {
 		<-c
 		cancel()
 	}()
-
-	// Call your receive function with resolved credentials
-	if err := receive(ctx, xmlIn, xmlOut, logger, debug); err != nil {
-		logger.Fatal(err)
-	}
 }

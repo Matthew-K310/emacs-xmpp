@@ -2,11 +2,6 @@
 // Use of this source code is governed by the BSD 2-clause
 // license that can be found in the LICENSE file.
 
-// The im command sends XMPP (Jabber) messages from the command line.
-// It can send instant messages to individuals and multi-user chats (MUCs),
-// similar to mail(1) for SMTP (email).
-//
-// For more information run im -help.
 package main
 
 import (
@@ -20,7 +15,6 @@ import (
 	"log"
 	"os"
 	"strings"
-	"time"
 
 	"github.com/joho/godotenv"
 	"mellium.im/sasl"
@@ -34,8 +28,7 @@ import (
 	"mellium.im/xmpp/version"
 )
 
-// messageBody is a message stanza that contains a body. It is normally used for
-// chat messages.
+// messageBody is a message stanza that contains a body.
 type messageBody struct {
 	stanza.Message
 	Subject string `xml:"subject,omitempty"`
@@ -45,114 +38,80 @@ type messageBody struct {
 
 func send() {
 	logger := log.New(os.Stderr, "", log.LstdFlags)
-	debug := log.New(io.Discard, "DEBUG ", log.LstdFlags)
-	sentXML := log.New(io.Discard, "SENT ", log.LstdFlags)
-	recvXML := log.New(io.Discard, "RECV ", log.LstdFlags)
 
+	// --- Load environment ---
 	if err := godotenv.Load(); err != nil {
-		log.Fatal("Error loading .env file")
+		logger.Println("Warning: .env not found (continuing)")
 	}
 
-	LoadedAddr := os.Getenv("ADDR")
-	if LoadedAddr == "" {
-		panic("ADDR not set")
+	addr := os.Getenv("ADDR")
+	if addr == "" {
+		logger.Fatal("XMPP_ADDR must be set in environment")
 	}
 
-	ParsedAddr, err := jid.Parse(LoadedAddr)
-	if err != nil {
-		logger.Fatalf("error parsing address %q: %v", LoadedAddr, err)
+	pass := os.Getenv("PASS")
+	if pass == "" {
+		logger.Fatal("XMPP_PASS must be set in environment")
 	}
 
-	// Get the password to use when logging in.
-	LoadedPass := os.Getenv("PASS")
-	if LoadedPass == "" {
-		logger.Fatalf("environment variable $%s unset", LoadedPass)
-	}
-
+	// --- CLI flags ---
 	var (
-		help     bool
-		rawXML   bool
-		room     bool
-		isURI    bool
-		verbose  bool
-		verReq   bool
-		logXML   bool
-		subject  string
-		nick     string
-		roomPass string
+		help    bool
+		rawXML  bool
+		isURI   bool
+		verbose bool
+		verReq  bool
+		logXML  bool
+		subject string
 	)
+
 	flags := flag.NewFlagSet(os.Args[0], flag.ContinueOnError)
-	flags.BoolVar(&help, "help", help, "Show this help message")
-	flags.BoolVar(&help, "h", help, "")
-	flags.BoolVar(&rawXML, "xml", rawXML, "Treat the input as raw XML to be sent on the stream.")
-	flags.BoolVar(&room, "room", room, "The provided JID is a multi-user chat (MUC) room.")
-	flags.BoolVar(&isURI, "uri", isURI, "Parse the recipient as an XMPP URI instead of a JID.")
-	flags.BoolVar(&verbose, "v", verbose, "Show verbose logging.")
-	flags.BoolVar(&logXML, "vv", logXML, "Show verbose logging and sent and received XML.")
+	flags.BoolVar(&help, "help", false, "Show this help message")
+	flags.BoolVar(&help, "h", false, "")
+	flags.BoolVar(&rawXML, "xml", false, "Treat input as raw XML to be sent on the stream")
+	flags.BoolVar(&isURI, "uri", false, "Parse recipient as an XMPP URI instead of a JID")
+	flags.BoolVar(&verbose, "v", false, "Show verbose logging")
+	flags.BoolVar(&logXML, "vv", false, "Show verbose logging including XML")
 	flags.BoolVar(
 		&verReq,
 		"ver",
-		verReq,
-		"Request the software version of the remote entity instead of sending messages.",
+		false,
+		"Request remote software version instead of sending a message",
 	)
-	flags.StringVar(
-		&LoadedAddr,
-		"addr",
-		LoadedAddr,
-		"The XMPP address to connect to, overrides $XMPP_ADDR.",
-	)
-	flags.StringVar(&subject, "subject", subject, "Set the subject of the message or chat room.")
-	flags.StringVar(&nick, "nick", nick, "A nickname to set when joining a chat room.")
-	flags.StringVar(&roomPass, "pass", roomPass, "A password to use when joining protected rooms.")
+	flags.StringVar(&subject, "subject", "", "Set the subject of the message")
 
-	err = flags.Parse(os.Args[1:])
-	switch err {
-	case flag.ErrHelp:
-		// The -h and -help flags are special cased by flags for some reason and
-		// exit even if you don't register them. This should never be hit (since we
-		// do register them), but handle the error just in case.
-		help = true
-	case nil:
-	default:
+	if err := flags.Parse(os.Args[1:]); err != nil {
+		if err == flag.ErrHelp {
+			printHelp(flags)
+			return
+		}
 		logger.Fatalf("error parsing flags: %v", err)
 	}
 
-	// If the help flag was set, just show the help message and exit.
 	if help {
 		printHelp(flags)
-		os.Exit(0)
-	}
-
-	if verbose {
-		debug.SetOutput(os.Stderr)
-	}
-	if logXML {
-		debug.SetOutput(os.Stderr)
-		sentXML.SetOutput(os.Stderr)
-		recvXML.SetOutput(os.Stderr)
+		return
 	}
 
 	args := flags.Args()
 	if len(args) < 1 {
 		printHelp(flags)
-		os.Exit(1)
+		return
 	}
 
-	var parsedToAddr, parsedAuthAddr jid.JID
+	// --- Parse recipient or URI ---
+	var parsedToAddr, parsedAuthAddr, parsedAddr jid.JID
 	var rawMsg, thread, msgID, msgType, msgFrom string
+
 	if isURI {
 		parsedURI, err := uri.Parse(args[0])
 		if err != nil {
-			logger.Fatalf("error parsing %q as a URI: %v", args[0], err)
+			logger.Fatalf("error parsing %q as URI: %v", args[0], err)
 		}
 		parsedToAddr = parsedURI.ToAddr
 		parsedAuthAddr = parsedURI.AuthAddr
 		switch parsedURI.Action {
-		case "":
-		case "join":
-			room = true
-		case "message":
-			rawXML = false
+		case "", "message":
 			query := parsedURI.URL.Query()
 			rawMsg = query.Get("body")
 			subject = query.Get("subject")
@@ -161,43 +120,48 @@ func send() {
 			msgType = query.Get("type")
 			msgFrom = query.Get("from")
 			if msgFrom != "" {
-				ParsedAddr, err = jid.Parse(msgFrom)
+				parsedAddr, err = jid.Parse(msgFrom)
 				if err != nil {
 					logger.Fatalf("error parsing %q as JID: %v", msgFrom, err)
 				}
 			}
 		default:
-			logger.Fatalf("unknown or unsupported URI action %v", parsedURI.Action)
+			logger.Fatalf("unsupported URI action %q", parsedURI.Action)
 		}
 	} else {
-		// Parse the recipient address as a JID.
+		var err error
 		parsedToAddr, err = jid.Parse(args[0])
 		if err != nil {
-			logger.Fatalf("error parsing %q as a JID: %v", args[0], err)
+			logger.Fatalf("error parsing %q as JID: %v", args[0], err)
 		}
+		parsedAddr, err = jid.Parse(addr)
+		if err != nil {
+			logger.Fatalf("error parsing XMPP_ADDR: %v", err)
+		}
+		parsedAuthAddr = parsedAddr
 	}
 
+	// --- Connect to server ---
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	// Login to the XMPP server.
-	debug.Println("logging in…")
-	dialCtx, dialCtxCancel := context.WithTimeout(ctx, 30*time.Second)
-	conn, err := dial.Client(dialCtx, "tcp", ParsedAddr)
+	conn, err := dial.Client(ctx, "tcp", parsedAddr)
 	if err != nil {
-		logger.Fatalf("error dialing connection: %v", err)
+		logger.Fatalf("error dialing: %v", err)
 	}
+	defer conn.Close()
+
 	negotiator := xmpp.NewNegotiator(func(*xmpp.Session, *xmpp.StreamConfig) xmpp.StreamConfig {
 		return xmpp.StreamConfig{
 			Features: []xmpp.StreamFeature{
 				xmpp.BindResource(),
 				xmpp.StartTLS(&tls.Config{
-					ServerName: ParsedAddr.Domain().String(),
+					ServerName: parsedAddr.Domain().String(),
 					MinVersion: tls.VersionTLS12,
 				}),
 				xmpp.SASL(
 					parsedAuthAddr.String(),
-					LoadedPass,
+					pass,
 					sasl.ScramSha256Plus,
 					sasl.ScramSha1Plus,
 					sasl.ScramSha256,
@@ -205,100 +169,59 @@ func send() {
 					sasl.Plain,
 				),
 			},
-			TeeIn:  logWriter{logger: recvXML},
-			TeeOut: logWriter{logger: sentXML},
 		}
 	})
-	session, err := xmpp.NewSession(dialCtx, ParsedAddr.Domain(), ParsedAddr, conn, 0, negotiator)
-	dialCtxCancel()
-	if err != nil {
-		logger.Fatalf("error logging in: %v", err)
-	}
 
+	session, err := xmpp.NewSession(ctx, parsedAddr.Domain(), parsedAddr, conn, 0, negotiator)
+	if err != nil {
+		logger.Fatalf("error creating session: %v", err)
+	}
+	defer session.Close()
+
+	// --- Handle responses ---
 	mucClient := &muc.Client{}
-	mux := mux.New("jabber:client", muc.HandleClient(mucClient))
+	m := mux.New("jabber:client", muc.HandleClient(mucClient))
 	go func() {
-		err := session.Serve(mux)
-		if err != nil {
+		if err := session.Serve(m); err != nil {
 			logger.Printf("error handling session responses: %v", err)
 		}
 	}()
 
-	originJID := session.LocalAddr()
-
-	defer func() {
-		if room {
-			debug.Printf("leaving the chat room %s…", LoadedAddr)
-			err = session.Encode(ctx, stanza.Presence{
-				From: originJID,
-				To:   parsedToAddr,
-				Type: stanza.UnavailablePresence,
-			})
-			if err != nil {
-				logger.Fatalf("error leaving the chat room %s: %v", LoadedAddr, err)
-			}
-		}
-		if err := session.Close(); err != nil {
-			logger.Fatalf("error ending session: %v", err)
-		}
-		if err := session.Conn().Close(); err != nil {
-			logger.Fatalf("error closing connection: %v", err)
-		}
-	}()
-
+	// --- Version check ---
 	if verReq {
 		if parsedToAddr.Equal(jid.JID{}) {
-			logger.Fatalf("requested software version but no address provided")
+			logger.Fatalf("version request requires a recipient JID")
 		}
 		verResp, err := version.Get(ctx, session, parsedToAddr)
 		if err != nil {
-			logger.Fatalf("error requesting software version: %v", err)
+			logger.Fatalf("error requesting version: %v", err)
 		}
-		logger.Printf(
-			"got version response:\n\tName: %s\n\tVersion: %s\n\tOS: %s",
-			verResp.Name,
-			verResp.Version,
-			verResp.OS,
-		)
+		fmt.Printf("Version response:\n\tName: %s\n\tVersion: %s\n\tOS: %s\n",
+			verResp.Name, verResp.Version, verResp.OS)
 		return
 	}
 
+	// --- Input message ---
 	fmt.Print("input text: ")
 	reader := bufio.NewReader(os.Stdin)
 	line, err := reader.ReadString('\n')
 	if err != nil && err != io.EOF {
-		log.Fatalf("error reading line: %v", err)
+		logger.Fatalf("error reading line: %v", err)
 	}
-
-	line = strings.TrimSpace(line)
-
-	rawMsg = line
+	rawMsg = strings.TrimSpace(line)
 
 	if rawMsg == "" {
 		rawMsgBuf, err := io.ReadAll(os.Stdin)
 		if err != nil {
-			logger.Fatalf("error reading message from stdin: %v", err)
+			logger.Fatalf("error reading stdin: %v", err)
 		}
 		rawMsg = string(rawMsgBuf)
 	}
-	msg := strings.ToValidUTF8(string(rawMsg), "")
 
+	msg := strings.ToValidUTF8(rawMsg, "")
 	fmt.Printf("read message: %q\n", msg)
 
-	if room {
-		debug.Printf("joining the chat room %s…", LoadedAddr)
-		roomJID, _ := parsedToAddr.WithResource(nick)
-		opts := []muc.Option{muc.MaxBytes(0)}
-		if roomPass != "" {
-			opts = append(opts, muc.Password(roomPass))
-		}
-		_, err = mucClient.Join(ctx, roomJID, session, opts...)
-		if err != nil {
-			log.Fatalf("error joining MUC %s: %v", LoadedAddr, err)
-		}
-	}
-
-	// Send message
+	// --- Send message ---
 	if rawXML {
 		err = session.Send(ctx, xml.NewDecoder(strings.NewReader(msg)))
 		if err != nil {
@@ -313,7 +236,7 @@ func send() {
 			Message: stanza.Message{
 				ID:   msgID,
 				To:   parsedToAddr,
-				From: ParsedAddr,
+				From: parsedAddr,
 				Type: typ,
 			},
 			Body:    msg,
@@ -323,6 +246,31 @@ func send() {
 		if err != nil {
 			logger.Fatalf("error sending message: %v", err)
 		}
+	}
+
+	// --- Interactive prompt loop ---
+	reader = bufio.NewReader(os.Stdin)
+	for {
+		fmt.Print("> ")
+		text, err := reader.ReadString('\n')
+		if err != nil {
+			if err == io.EOF {
+				break
+			}
+			logger.Println("read error:", err)
+			continue
+		}
+		msg := strings.TrimSpace(text)
+		if msg == "" {
+			continue
+		}
+		session.Encode(ctx, messageBody{
+			Message: stanza.Message{
+				To:   parsedToAddr,
+				Type: stanza.ChatMessage,
+			},
+			Body: msg,
+		})
 	}
 }
 
@@ -337,10 +285,8 @@ similar to mail(1) for SMTP (email).
 The message will be read from stdin, and all messages will be converted to valid
 UTF-8. Invalid byte sequences will be removed.
 
-To configure the command, the following environment variables (shown with their
-current value) may be set:
-
-    XMPP_ADDR=%s
-    XMPP_PASS=<not shown>
-`, os.Getenv(envAddr))
+Environment variables:
+    XMPP_ADDR  XMPP account address (e.g. user@example.com)
+    XMPP_PASS  Password or app token
+`)
 }
