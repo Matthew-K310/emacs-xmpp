@@ -4,3 +4,38 @@
 #+DESCRIPTION: A modern, secure, and extensible XMPP client for Emacs — with OMEMO encryption.
 #+OPTIONS: toc:2 num:nil
 #+STARTUP: showall
+
+* Testing in Emacs
+
+To test message reception, add the following code to your Emacs config, or call it in some other way
+
+#+begin_src elisp
+(defvar xmpp-daemon-process nil)
+
+(defun xmpp-start-daemon ()
+  "Start the Go XMPP daemon in the specified project directory."
+  (interactive)
+  ;; dir in which to run `go run .`
+  (let ((default-directory "/path/to/daemon/directory"))
+    (setq xmpp-daemon-process
+          (start-process "xmpp-daemon" "*xmpp-output*" "go" "run" "."))
+    (set-process-filter
+     xmpp-daemon-process
+     ;; process output to buffer to be read by user (for dev testing)
+     (lambda (proc output)
+       (with-current-buffer (get-buffer-create "*xmpp-output*")
+         (goto-char (point-max))
+         (insert output))))))
+
+(defun xmpp-send (text)
+  (interactive "sMessage: ")
+  (let ((socket (make-network-process
+                 :name "xmpp-daemon"
+                 :buffer "*xmpp-daemon*"
+                 :family 'local
+                 :service "/tmp/xmpp-daemon.sock")))
+    (process-send-string socket (concat text "\n"))
+    (delete-process socket)))
+#+end_src
+
+This will output received messages to a buffer titled \*xmpp-output*\
