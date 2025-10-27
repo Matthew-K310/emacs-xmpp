@@ -1,0 +1,256 @@
+#+title: Authinfo
+
+** Claud suggestion as to how we can organize credentials using authinfo.gpg:
+
+#+begin_src elisp
+;; xmpp-daemon.el --- XMPP daemon integration for Emacs
+
+(require 'auth-source)
+
+(defvar xmpp-daemon-process nil
+  "Process handle for the XMPP daemon.")
+
+(defvar xmpp-daemon-host "xmpp.example.com"
+  "XMPP server hostname for auth-source lookup.")
+
+(defvar xmpp-daemon-project-dir "~/Development/emacs-xmpp"
+  "Project directory containing the Go daemon.")
+
+(defun xmpp--get-credentials ()
+  "Retrieve XMPP credentials from authinfo.gpg.
+
+Expected authinfo.gpg entry:
+  machine xmpp.example.com login user@xmpp.example.com password mypassword
+
+Or for specific MUC/server:
+  machine conference.xmpp.org login user@xmpp.org password mypassword"
+  (let* ((auth-info (auth-source-search
+                     :host xmpp-daemon-host
+                     :require '(:user :secret)
+                     :max 1))
+         (credentials (car auth-info)))
+    (if credentials
+        (list :user (plist-get credentials :user)
+              :pass (funcall (plist-get credentials :secret)))
+      (error "No XMPP credentials found in authinfo for host: %s" xmpp-daemon-host))))
+
+(defun xmpp-start-daemon ()
+  "Start the Go XMPP daemon with credentials from authinfo.gpg."
+  (interactive)
+  (when (process-live-p xmpp-daemon-process)
+    (user-error "XMPP daemon already running"))
+  
+  (let* ((creds (xmpp--get-credentials))
+         (user (plist-get creds :user))
+         (pass (plist-get creds :pass))
+         (default-directory xmpp-daemon-project-dir))
+    
+    (message "Starting XMPP daemon for %s..." user)
+    
+    (setq xmpp-daemon-process
+          (make-process
+           :name "xmpp-daemon"
+           :buffer "*xmpp-output*"
+           :command (list "go" "run" "./cmd/daemon"
+                          "-addr" user
+                          "-pass" pass)
+           :filter #'xmpp--process-filter
+           :sentinel #'xmpp--process-sentinel))
+    
+    ;; Display output buffer
+    (display-buffer "*xmpp-output*")))
+
+(defun xmpp--process-filter (proc output)
+  "Process filter for XMPP daemon output."
+  (when (buffer-live-p (process-buffer proc))
+    (with-current-buffer (process-buffer proc)
+      (let ((moving (= (point) (process-mark proc))))
+        (save-excursion
+          (goto-char (process-mark proc))
+          (insert output)
+          (set-marker (process-mark proc) (point)))
+        (when moving
+          (goto-char (process-mark proc)))))))
+
+(defun xmpp--process-sentinel (proc event)
+  "Sentinel for XMPP daemon process."
+  (message "XMPP daemon: %s" (string-trim event))
+  (when (memq (process-status proc) '(exit signal))
+    (setq xmpp-daemon-process nil)))
+
+(defun xmpp-stop-daemon ()
+  "Stop the XMPP daemon gracefully."
+  (interactive)
+  (if (process-live-p xmpp-daemon-process)
+      (progn
+        (interrupt-process xmpp-daemon-process)
+        (message "Stopping XMPP daemon..."))
+    (message "XMPP daemon not running")))
+
+(defun xmpp-restart-daemon ()
+  "Restart the XMPP daemon."
+  (interactive)
+  (when (process-live-p xmpp-daemon-process)
+    (xmpp-stop-daemon)
+    (sleep-for 1))
+  (xmpp-start-daemon))
+
+(defun xmpp-send-message (text)
+  "Send TEXT via Unix socket to XMPP daemon."
+  (interactive "sMessage: ")
+  (let ((socket (make-network-process
+                 :name "xmpp-send"
+                 :buffer nil
+                 :family 'local
+                 :service "/tmp/xmpp-daemon.sock"
+                 :nowait nil)))
+    (process-send-string socket (concat text "\n"))
+    (delete-process socket)
+    (message "Sent: %s" text)))
+
+(defun xmpp-daemon-status ()
+  "Check XMPP daemon status."
+  (interactive)
+  (if (process-live-p xmpp-daemon-process)
+      (message "XMPP daemon running (PID: %d)" (process-id xmpp-daemon-process))
+    (message "XMPP daemon not running")))
+
+(provide 'xmpp-daemon)
+;;; xmpp-daemon.el ends here
+#+end_src
+
+** Call credentials in .authinfo.gpg:
+machine xmpp.example.com login user@xmpp.example.com password your-password-here
+** Handling in Daemon:
+*** internal/config.go
+#+begin_src go
+// internal/config.go
+package internal
+
+import (
+	"fmt"
+	"os"
+)
+
+type Config struct {
+	Addr string
+	Pass string
+}
+
+// LoadConfig loads credentials from flags or environment
+// Priority: flags > environment
+func LoadConfig(addrFlag, passFlag string) (*Config, error) {
+	cfg := &Config{
+		Addr: getStringOrEnv(addrFlag, "ADDR"),
+		Pass: getStringOrEnv(passFlag, "PASS"),
+	}
+
+	if cfg.Addr == "" {
+		return nil, fmt.Errorf("XMPP address required: use -addr flag or $ADDR")
+	}
+	if cfg.Pass == "" {
+		return nil, fmt.Errorf("XMPP password required: use -pass flag or $PASS")
+	}
+
+	return cfg, nil
+}
+
+func getStringOrEnv(value, envKey string) string {
+	if value != "" {
+		return value
+	}
+	return os.Getenv(envKey)
+}
+#+end_src
+*** cmd/daemon/main.go:
+#+begin_src go
+// cmd/daemon/main.go
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"io"
+	"log"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"github.com/Matthew-K310/emacs-xmpp/internal"
+	"github.com/joho/godotenv"
+)
+
+type logWriter struct {
+	logger *log.Logger
+}
+
+func (w logWriter) Write(p []byte) (int, error) {
+	w.logger.Printf("%s", p)
+	return len(p), nil
+}
+
+func main() {
+	if err := run(); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func run() error {
+	logger := log.New(os.Stderr, "", log.LstdFlags)
+	
+	_ = godotenv.Load() // Optional .env support
+
+	// Parse flags
+	addrFlag := flag.String("addr", "", "XMPP address (JID)")
+	passFlag := flag.String("pass", "", "XMPP password")
+	verbose := flag.Bool("v", false, "Enable verbose logging")
+	logXML := flag.Bool("vv", false, "Enable verbose logging + XML")
+	flag.Parse()
+
+	// Load and validate config
+	cfg, err := internal.LoadConfig(*addrFlag, *passFlag)
+	if err != nil {
+		return err
+	}
+
+	// Setup logging
+	debug := log.New(io.Discard, "DEBUG ", log.LstdFlags)
+	if *verbose || *logXML {
+		debug.SetOutput(os.Stderr)
+	}
+
+	var xmlIn, xmlOut io.Writer
+	if *logXML {
+		xmlIn = logWriter{log.New(os.Stdout, "IN  ", log.LstdFlags)}
+		xmlOut = logWriter{log.New(os.Stdout, "OUT ", log.LstdFlags)}
+	}
+
+	// Context for graceful shutdown
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	// Signal handling BEFORE blocking operations
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+	go func() {
+		sig := <-sigCh
+		logger.Printf("Received signal %v, shutting down...", sig)
+		cancel()
+	}()
+
+	logger.Printf("Connecting as %s...", cfg.Addr)
+	
+	// Run the daemon
+	if err := internal.Receive(ctx, cfg, xmlIn, xmlOut, logger); err != nil {
+		if err == context.Canceled {
+			logger.Println("Shutdown complete")
+			return nil
+		}
+		return fmt.Errorf("receive failed: %w", err)
+	}
+
+	return nil
+}
+#+end_src
+
