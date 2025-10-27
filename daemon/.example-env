@@ -1,0 +1,4 @@
+#!/usr/bin/env zsh
+
+ADDR=test@xmppaddr.xmpp.org
+PASS=
