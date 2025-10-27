@@ -1,6 +1,6 @@
 #+title: Authinfo
 
-** Claud suggestion as to how we can organize credentials using authinfo.gpg:
+** Claude suggestion as to how we can organize credentials using authinfo.gpg:
 
 #+begin_src elisp
 ;; xmpp-daemon.el --- XMPP daemon integration for Emacs
