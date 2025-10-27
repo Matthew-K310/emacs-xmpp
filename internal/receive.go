@@ -4,7 +4,7 @@
 
 // from https://codeberg.org/mellium/xmpp/src/branch/main/examples/echobot/main.go
 
-package main
+package internal
 
 import (
 	"context"
@@ -34,7 +34,7 @@ type MessageBody struct {
 	Body string `xml:"body"`
 }
 
-func receive(
+func Receive(
 	ctx context.Context,
 	xmlIn, xmlOut io.Writer,
 	logger *log.Logger,

@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/signal"
 
+	"github.com/Matthew-K310/emacs-xmpp/internal"
 	"github.com/joho/godotenv"
 )
 
@@ -78,7 +79,7 @@ func main() {
 	// }
 
 	// Call the receive function
-	if err := receive(ctx, xmlIn, xmlOut, logger); err != nil {
+	if err := internal.Receive(ctx, xmlIn, xmlOut, logger); err != nil {
 		logger.Fatal(err)
 	}
 

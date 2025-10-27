@@ -2,7 +2,7 @@
 // Use of this source code is governed by the BSD 2-clause
 // license that can be found in the LICENSE file.
 
-package main
+package internal
 
 import (
 	"bufio"
@@ -36,7 +36,7 @@ type messageBody struct {
 	Body    string `xml:"body"`
 }
 
-func send() {
+func Send() {
 	logger := log.New(os.Stderr, "", log.LstdFlags)
 
 	// --- Load environment ---
@@ -82,20 +82,20 @@ func send() {
 
 	if err := flags.Parse(os.Args[1:]); err != nil {
 		if err == flag.ErrHelp {
-			printHelp(flags)
+			PrintHelp(flags)
 			return
 		}
 		logger.Fatalf("error parsing flags: %v", err)
 	}
 
 	if help {
-		printHelp(flags)
+		PrintHelp(flags)
 		return
 	}
 
 	args := flags.Args()
 	if len(args) < 1 {
-		printHelp(flags)
+		PrintHelp(flags)
 		return
 	}
 
@@ -274,7 +274,7 @@ func send() {
 	}
 }
 
-func printHelp(flags *flag.FlagSet) {
+func PrintHelp(flags *flag.FlagSet) {
 	fmt.Fprintf(flags.Output(), "Usage of %s:\n", os.Args[0])
 	flags.PrintDefaults()
 	fmt.Printf(`
