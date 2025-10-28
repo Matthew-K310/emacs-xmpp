@@ -16,9 +16,9 @@ To test message reception, add the following code to your Emacs config, or call 
   "Start the Go XMPP daemon in the specified project directory."
   (interactive)
   ;; dir in which to run `go run .`
-  (let ((default-directory "/path/to/daemon/directory"))
+  (let ((default-directory "/path/to/project/directory"))
     (setq xmpp-daemon-process
-          (start-process "xmpp-daemon" "*xmpp-output*" "go" "run" "."))
+          (start-process "xmpp-daemon" "*xmpp-output*" "just" "run" ))
     (set-process-filter
      xmpp-daemon-process
      ;; process output to buffer to be read by user (for dev testing)
