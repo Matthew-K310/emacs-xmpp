@@ -1,0 +1,20 @@
+#+title: Omemo
+
+When looking into Mellium, I thought that they had an OMEMO implementation. I assumed this because I had seen that they had [[https://codeberg.org/mellium/omemo][this repository]]. In reality, the implementation is a work in progress that hasn't made progress on the main branch in 2 years, and the only progress they have made is quote
+
+#+begin_quote
+all: add initial boilerplate files
+#+end_quote
+
+so I don't think we'll get far with that one.
+
+There are three other branches that could be candidates:
+
+1. sam_omemo_cleanup
+   This has some promise, as the last commit (made August 22, 2024) seems to have been working on implementing the legacy OMEMO protocol.
+
+2. omemo-slickerius
+   Besides having an awesome name, I am unsure as to whether this has promise. It appears to have a test implementation of encryption, but nothing for decryption (that I could see on my initial look).
+
+3. srcrr-main-1
+   Considering a commit message was "i dont think i did encryption right." I think we should try our best not to lean on this one. Although, it does seem to have at least /some/ implementation (as to the quality, I cannot say) of encryption *and* decryption, so we can take a look.
